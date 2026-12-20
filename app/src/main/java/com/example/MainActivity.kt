@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Key
@@ -430,6 +431,22 @@ fun IronmanAppRoot(
                                             viewModel.runDailyBriefing()
                                         },
                                         modifier = Modifier.testTag("menu_system_briefing")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Cloud Sync") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Filled.CloudSync,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        },
+                                        onClick = {
+                                            haptics.tap()
+                                            sideMenuExpanded = false
+                                            currentTab = IronmanTab.SETTINGS
+                                        },
+                                        modifier = Modifier.testTag("menu_cloud_sync")
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Export Chat") },

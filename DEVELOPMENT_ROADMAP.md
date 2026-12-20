@@ -11,5 +11,5 @@
 - **Phase 8**: Memory, Offline Task Cache, Agent Vault, MCP Server Registry & external tools (Completed).
 - **Phase 9**: Advanced Android assistant features & polish (Quick Settings Tile, ASSIST/VOICE_COMMAND intents, live telemetry briefing, Material You dynamic color, chat copy/export) (Completed).
 - **Phase 10**: Native macOS application (future).
-- **Phase 11**: Cross-device synchronization (Next).
-- **Phase 12**: Testing, optimization and releases.
+- **Phase 11**: Cross-device synchronization (Google Sign-In via Credential Manager, Firestore Enterprise workspace & linked device sync) (Completed).
+- **Phase 12**: Testing, optimization and releases (Next).

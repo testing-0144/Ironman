@@ -284,7 +284,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
         _bannerMessage.value = null
     }
 
-    private fun showBanner(message: String) {
+    fun showBanner(message: String) {
         _bannerMessage.value = message
     }
 
@@ -1937,6 +1937,62 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
     fun setConfirmSensitive(enabled: Boolean) = viewModelScope.launch { prefsRepo.setConfirmSensitive(enabled) }
     fun setHapticsEnabled(enabled: Boolean) = viewModelScope.launch { prefsRepo.setHapticsEnabled(enabled) }
     fun setDynamicColorEnabled(enabled: Boolean) = viewModelScope.launch { prefsRepo.setDynamicColorEnabled(enabled) }
+    fun setCloudAutoSyncEnabled(enabled: Boolean) = viewModelScope.launch { prefsRepo.setCloudAutoSyncEnabled(enabled) }
+
+    suspend fun ensureSyncDeviceId(): String = prefsRepo.getOrCreateSyncDeviceId()
+
+    suspend fun mergeSyncedWorkspaceFromCloud(
+        snapshot: com.example.sync.SyncedWorkspaceSnapshot
+    ): com.example.sync.SyncTransferSummary {
+        var memAdded = 0
+        var cfgAdded = 0
+        var runsAdded = 0
+
+        val existingMemoryKeys = db.memoryDao().getTopMemories(300)
+            .map { "${it.title.trim().lowercase()}|${it.category}" }
+            .toMutableSet()
+
+        snapshot.memories.forEach { remote ->
+            val key = "${remote.title.trim().lowercase()}|${remote.category}"
+            if (remote.title.isNotBlank() && remote.content.isNotBlank() && key !in existingMemoryKeys) {
+                db.memoryDao().insert(remote.toMemoryEntity())
+                existingMemoryKeys.add(key)
+                memAdded++
+            }
+        }
+
+        val configDao = db.offlineAgentConfigDao()
+        snapshot.agentConfigs.forEach { remote ->
+            if (remote.agentId.isNotBlank() && remote.systemPrompt.isNotBlank()) {
+                val targetId = remote.id.ifBlank {
+                    com.example.sync.SyncIdHelper.configDocId(remote.agentId, remote.checksumSha256)
+                }
+                if (configDao.getConfigById(targetId) == null) {
+                    val toolsJson = com.example.data.OfflineCacheRepository.csvToJsonArray(remote.allowedToolsCsv)
+                    configDao.upsertConfig(remote.toOfflineConfigEntity(toolsJson))
+                    cfgAdded++
+                }
+            }
+        }
+
+        val historyDao = db.autonomousTaskHistoryDao()
+        snapshot.taskRuns.forEach { remote ->
+            if (remote.id.isNotBlank() && remote.goal.isNotBlank()) {
+                if (historyDao.getRunById(remote.id) == null) {
+                    historyDao.upsertRun(remote.toTaskRunEntity())
+                    runsAdded++
+                }
+            }
+        }
+
+        prefsRepo.recordCloudSyncTimestamp(System.currentTimeMillis())
+        return com.example.sync.SyncTransferSummary(
+            memoriesTransferred = memAdded,
+            configsTransferred = cfgAdded,
+            runsTransferred = runsAdded,
+            deviceSynced = true
+        )
+    }
 
     // ---- Phase 9: Device Pulse, Daily Briefing, Copy & Transcript Export ----
     fun refreshDeviceTelemetry() {

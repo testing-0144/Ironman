@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.UUID
 
 private val Context.ironmanDataStore by preferencesDataStore(name = "ironman_prefs")
 
@@ -28,7 +30,10 @@ data class IronmanPreferences(
     val hapticsEnabled: Boolean = true,
     val antigravityUrl: String = "https://antigravity.google",
     val githubUrl: String = "https://github.com",
-    val dynamicColorEnabled: Boolean = false
+    val dynamicColorEnabled: Boolean = false,
+    val cloudAutoSyncEnabled: Boolean = false,
+    val syncDeviceId: String = "",
+    val lastCloudSyncAtMs: Long = 0L
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -50,6 +55,9 @@ class PreferencesRepository(private val context: Context) {
         val ANTIGRAVITY_URL = stringPreferencesKey("antigravity_url")
         val GITHUB_URL = stringPreferencesKey("github_url")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color_enabled")
+        val CLOUD_AUTO_SYNC = booleanPreferencesKey("cloud_auto_sync_enabled")
+        val SYNC_DEVICE_ID = stringPreferencesKey("sync_device_id")
+        val LAST_CLOUD_SYNC_AT = longPreferencesKey("last_cloud_sync_at_ms")
     }
 
     val preferences: Flow<IronmanPreferences> = context.ironmanDataStore.data.map { p ->
@@ -70,7 +78,10 @@ class PreferencesRepository(private val context: Context) {
             hapticsEnabled = p[Keys.HAPTICS] ?: true,
             antigravityUrl = p[Keys.ANTIGRAVITY_URL]?.takeIf { it.isNotBlank() } ?: "https://antigravity.google",
             githubUrl = p[Keys.GITHUB_URL]?.takeIf { it.isNotBlank() } ?: "https://github.com",
-            dynamicColorEnabled = p[Keys.DYNAMIC_COLOR] ?: false
+            dynamicColorEnabled = p[Keys.DYNAMIC_COLOR] ?: false,
+            cloudAutoSyncEnabled = p[Keys.CLOUD_AUTO_SYNC] ?: false,
+            syncDeviceId = p[Keys.SYNC_DEVICE_ID] ?: "",
+            lastCloudSyncAtMs = p[Keys.LAST_CLOUD_SYNC_AT] ?: 0L
         )
     }
 
@@ -135,5 +146,27 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDynamicColorEnabled(enabled: Boolean) {
         context.ironmanDataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setCloudAutoSyncEnabled(enabled: Boolean) {
+        context.ironmanDataStore.edit { it[Keys.CLOUD_AUTO_SYNC] = enabled }
+    }
+
+    suspend fun recordCloudSyncTimestamp(timestampMs: Long = System.currentTimeMillis()) {
+        context.ironmanDataStore.edit { it[Keys.LAST_CLOUD_SYNC_AT] = timestampMs }
+    }
+
+    suspend fun getOrCreateSyncDeviceId(): String {
+        var resolved = ""
+        context.ironmanDataStore.edit { prefs ->
+            val existing = prefs[Keys.SYNC_DEVICE_ID].orEmpty()
+            if (existing.isNotBlank()) {
+                resolved = existing
+            } else {
+                resolved = "android_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+                prefs[Keys.SYNC_DEVICE_ID] = resolved
+            }
+        }
+        return resolved
     }
 }

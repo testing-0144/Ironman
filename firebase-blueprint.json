@@ -1,0 +1,299 @@
+{
+  "entities": {
+    "SyncedMemory": {
+      "title": "SyncedMemory",
+      "description": "Cross-device semantic memory note stored under a user's private workspace",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Memory title (1-160 chars)"
+        },
+        "content": {
+          "type": "string",
+          "description": "Memory content body (1-4000 chars)"
+        },
+        "category": {
+          "type": "string",
+          "description": "MemoryCategory enum name"
+        },
+        "tags": {
+          "type": "string",
+          "description": "Comma-separated tags"
+        },
+        "importance": {
+          "type": "integer",
+          "description": "Priority rank 1 to 5"
+        },
+        "sourceDeviceId": {
+          "type": "string",
+          "description": "Originating device identifier"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "title",
+        "content",
+        "category",
+        "importance",
+        "sourceDeviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedAgentConfig": {
+      "title": "SyncedAgentConfig",
+      "description": "Non-secret agent execution configuration synced across a user's devices",
+      "type": "object",
+      "properties": {
+        "agentId": {
+          "type": "string",
+          "description": "Agent unique identifier"
+        },
+        "agentName": {
+          "type": "string",
+          "description": "Display name of agent"
+        },
+        "version": {
+          "type": "integer",
+          "description": "Version number >= 1"
+        },
+        "role": {
+          "type": "string",
+          "description": "Agent specialization role"
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional agent summary"
+        },
+        "systemPrompt": {
+          "type": "string",
+          "description": "System instruction prompt"
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "UI icon identifier"
+        },
+        "allowedToolsCsv": {
+          "type": "string",
+          "description": "Comma-separated allowed tools"
+        },
+        "temperature": {
+          "type": "number",
+          "description": "Sampling temperature (0.0 - 2.0)"
+        },
+        "maxTokens": {
+          "type": "integer",
+          "description": "Maximum completion tokens"
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "description": "Execution timeout seconds"
+        },
+        "maxRetries": {
+          "type": "integer",
+          "description": "Maximum retry attempts"
+        },
+        "streamingEnabled": {
+          "type": "boolean",
+          "description": "Whether streaming responses are enabled"
+        },
+        "pinnedOffline": {
+          "type": "boolean",
+          "description": "Whether snapshot is pinned offline"
+        },
+        "checksumSha256": {
+          "type": "string",
+          "description": "SHA-256 configuration checksum"
+        },
+        "sourceDeviceId": {
+          "type": "string",
+          "description": "Originating device identifier"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "agentId",
+        "agentName",
+        "version",
+        "role",
+        "systemPrompt",
+        "iconKey",
+        "temperature",
+        "maxTokens",
+        "timeoutSeconds",
+        "maxRetries",
+        "streamingEnabled",
+        "pinnedOffline",
+        "checksumSha256",
+        "sourceDeviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedTaskRun": {
+      "title": "SyncedTaskRun",
+      "description": "Autonomous task execution summary synced across devices",
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string",
+          "description": "Autonomous task goal"
+        },
+        "orchestratorMode": {
+          "type": "string",
+          "description": "TaskOrchestratorMode enum name"
+        },
+        "status": {
+          "type": "string",
+          "description": "TaskRunStatus enum name"
+        },
+        "planSummary": {
+          "type": "string",
+          "description": "Plan overview text"
+        },
+        "synthesisOutput": {
+          "type": "string",
+          "description": "Final synthesized output"
+        },
+        "stepsTotal": {
+          "type": "integer",
+          "description": "Total steps in run"
+        },
+        "stepsSucceeded": {
+          "type": "integer",
+          "description": "Succeeded step count"
+        },
+        "durationMs": {
+          "type": "integer",
+          "description": "Duration in milliseconds"
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Whether outcome passed verification"
+        },
+        "sourceDeviceId": {
+          "type": "string",
+          "description": "Originating device identifier"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "goal",
+        "orchestratorMode",
+        "status",
+        "stepsTotal",
+        "stepsSucceeded",
+        "durationMs",
+        "verified",
+        "sourceDeviceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedDevice": {
+      "title": "SyncedDevice",
+      "description": "Registered Android device telemetry heartbeat for cross-device continuity",
+      "type": "object",
+      "properties": {
+        "deviceLabel": {
+          "type": "string",
+          "description": "Manufacturer and model label"
+        },
+        "androidVersion": {
+          "type": "string",
+          "description": "Android OS release label"
+        },
+        "batteryPercent": {
+          "type": "integer",
+          "description": "Battery percentage (-1 if unavailable, 0-100)"
+        },
+        "networkType": {
+          "type": "string",
+          "description": "Active connectivity type"
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "App version string"
+        },
+        "activeAgentName": {
+          "type": "string",
+          "description": "Currently selected assistant agent"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Initial device registration timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest device sync heartbeat timestamp"
+        }
+      },
+      "required": [
+        "deviceLabel",
+        "androidVersion",
+        "batteryPercent",
+        "networkType",
+        "appVersion",
+        "activeAgentName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedMemory"
+      },
+      "description": "User-isolated synced memory notes"
+    },
+    "/users/{userId}/agent_configs/{configId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedAgentConfig"
+      },
+      "description": "User-isolated non-secret agent configurations"
+    },
+    "/users/{userId}/task_runs/{runId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedTaskRun"
+      },
+      "description": "User-isolated autonomous task run summaries"
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedDevice"
+      },
+      "description": "User-isolated linked devices and live telemetry"
+    }
+  }
+}

@@ -1,0 +1,167 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidSyncedMemory(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 4000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             (!('tags' in data) || (data.tags is string && data.tags.size() <= 300)) &&
+             data.importance is int && data.importance >= 1 && data.importance <= 5 &&
+             data.sourceDeviceId is string && data.sourceDeviceId.size() >= 1 && data.sourceDeviceId.size() <= 64;
+    }
+
+    function isValidSyncedAgentConfig(data) {
+      return data.agentId is string && data.agentId.size() >= 1 && data.agentId.size() <= 80 &&
+             data.agentName is string && data.agentName.size() >= 1 && data.agentName.size() <= 120 &&
+             data.version is int && data.version >= 1 && data.version <= 10000 &&
+             data.role is string && data.role.size() >= 1 && data.role.size() <= 120 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 600)) &&
+             data.systemPrompt is string && data.systemPrompt.size() >= 1 && data.systemPrompt.size() <= 6000 &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+             (!('allowedToolsCsv' in data) || (data.allowedToolsCsv is string && data.allowedToolsCsv.size() <= 500)) &&
+             data.temperature is number && data.temperature >= 0 && data.temperature <= 2 &&
+             data.maxTokens is int && data.maxTokens >= 64 && data.maxTokens <= 65536 &&
+             data.timeoutSeconds is int && data.timeoutSeconds >= 1 && data.timeoutSeconds <= 600 &&
+             data.maxRetries is int && data.maxRetries >= 0 && data.maxRetries <= 10 &&
+             data.streamingEnabled is bool &&
+             data.pinnedOffline is bool &&
+             data.checksumSha256 is string && data.checksumSha256.size() >= 1 && data.checksumSha256.size() <= 128 &&
+             data.sourceDeviceId is string && data.sourceDeviceId.size() >= 1 && data.sourceDeviceId.size() <= 64;
+    }
+
+    function isValidSyncedTaskRun(data) {
+      return data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 1000 &&
+             data.orchestratorMode is string && data.orchestratorMode.size() >= 1 && data.orchestratorMode.size() <= 40 &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 32 &&
+             (!('planSummary' in data) || (data.planSummary is string && data.planSummary.size() <= 2000)) &&
+             (!('synthesisOutput' in data) || (data.synthesisOutput is string && data.synthesisOutput.size() <= 8000)) &&
+             data.stepsTotal is int && data.stepsTotal >= 0 && data.stepsTotal <= 500 &&
+             data.stepsSucceeded is int && data.stepsSucceeded >= 0 && data.stepsSucceeded <= 500 &&
+             data.durationMs is int && data.durationMs >= 0 &&
+             data.verified is bool &&
+             data.sourceDeviceId is string && data.sourceDeviceId.size() >= 1 && data.sourceDeviceId.size() <= 64;
+    }
+
+    function isValidSyncedDevice(data) {
+      return data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 100 &&
+             data.androidVersion is string && data.androidVersion.size() >= 1 && data.androidVersion.size() <= 40 &&
+             data.batteryPercent is int && data.batteryPercent >= -1 && data.batteryPercent <= 100 &&
+             data.networkType is string && data.networkType.size() >= 1 && data.networkType.size() <= 32 &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+             data.activeAgentName is string && data.activeAgentName.size() >= 1 && data.activeAgentName.size() <= 80;
+    }
+
+    match /users/{userId} {
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         isValidSyncedMemory(incoming()) &&
+                         incoming().keys().hasAll(['title', 'content', 'category', 'importance', 'sourceDeviceId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'content', 'category', 'tags', 'importance', 'sourceDeviceId', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isSignedIn() &&
+                         isValidSyncedMemory(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'tags', 'importance', 'sourceDeviceId', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      match /agent_configs/{configId} {
+        allow get: if isOwner(userId) && isValidId(configId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(configId) &&
+                         isValidSyncedAgentConfig(incoming()) &&
+                         incoming().keys().hasAll(['agentId', 'agentName', 'version', 'role', 'systemPrompt', 'iconKey', 'temperature', 'maxTokens', 'timeoutSeconds', 'maxRetries', 'streamingEnabled', 'pinnedOffline', 'checksumSha256', 'sourceDeviceId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['agentId', 'agentName', 'version', 'role', 'description', 'systemPrompt', 'iconKey', 'allowedToolsCsv', 'temperature', 'maxTokens', 'timeoutSeconds', 'maxRetries', 'streamingEnabled', 'pinnedOffline', 'checksumSha256', 'sourceDeviceId', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isSignedIn() &&
+                         isValidSyncedAgentConfig(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(configId) &&
+                         incoming().agentId == existing().agentId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['agentName', 'version', 'role', 'description', 'systemPrompt', 'iconKey', 'allowedToolsCsv', 'temperature', 'maxTokens', 'timeoutSeconds', 'maxRetries', 'streamingEnabled', 'pinnedOffline', 'checksumSha256', 'sourceDeviceId', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(configId);
+      }
+
+      match /task_runs/{runId} {
+        allow get: if isOwner(userId) && isValidId(runId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(runId) &&
+                         isValidSyncedTaskRun(incoming()) &&
+                         incoming().keys().hasAll(['goal', 'orchestratorMode', 'status', 'stepsTotal', 'stepsSucceeded', 'durationMs', 'verified', 'sourceDeviceId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['goal', 'orchestratorMode', 'status', 'planSummary', 'synthesisOutput', 'stepsTotal', 'stepsSucceeded', 'durationMs', 'verified', 'sourceDeviceId', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isSignedIn() &&
+                         isValidSyncedTaskRun(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(runId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['goal', 'orchestratorMode', 'status', 'planSummary', 'synthesisOutput', 'stepsTotal', 'stepsSucceeded', 'durationMs', 'verified', 'sourceDeviceId', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(runId);
+      }
+
+      match /devices/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(deviceId) &&
+                         isValidSyncedDevice(incoming()) &&
+                         incoming().keys().hasAll(['deviceLabel', 'androidVersion', 'batteryPercent', 'networkType', 'appVersion', 'activeAgentName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['deviceLabel', 'androidVersion', 'batteryPercent', 'networkType', 'appVersion', 'activeAgentName', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+        allow update: if isSignedIn() &&
+                         isValidSyncedDevice(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(deviceId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deviceLabel', 'androidVersion', 'batteryPercent', 'networkType', 'appVersion', 'activeAgentName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(deviceId);
+      }
+    }
+  }
+}

@@ -52,6 +52,7 @@ import com.example.data.AiProviderEntity
 import com.example.data.AuthType
 import com.example.data.ProviderType
 import com.example.data.ThemeMode
+import com.example.ui.components.CrossDeviceSyncPanel
 import com.example.ui.components.GlassCard
 import com.example.ui.components.KokoroTtsPanel
 import com.example.ui.components.SectionHeader
@@ -268,6 +269,17 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        // Phase 11: Cross-Device Cloud Synchronization
+        item {
+            SectionHeader(
+                title = "Cross-Device Cloud Sync",
+                subtitle = "Google Sign-In & Firestore Enterprise sync across Android devices"
+            )
+        }
+        item {
+            CrossDeviceSyncPanel(viewModel = viewModel)
         }
     }
 
