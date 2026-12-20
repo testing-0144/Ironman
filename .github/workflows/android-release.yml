@@ -26,6 +26,37 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses & install target platform
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37" "build-tools;36.0.0" || true
+
+      - name: Prepare debug & release signing keystores
+        run: |
+          chmod +x gradlew
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
+            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=${{ secrets.ANDROID_STORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            rm -f "${{ github.workspace }}/my-upload-key.jks"
+            keytool -genkeypair -v -keystore "${{ github.workspace }}/my-upload-key.jks" -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Ironman Release,OU=Mobile,O=Ironman,L=SanFrancisco,S=CA,C=US"
+            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -42,24 +73,10 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Run unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest
-
-      - name: Prepare release keystore if configured
-        run: |
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > app/my-upload-key.jks
-            echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/app/my-upload-key.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=${{ secrets.ANDROID_STORE_PASSWORD }}" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
-          else
-            cp app/debug.keystore app/my-upload-key.jks 2>/dev/null || keytool -genkeypair -v -keystore app/my-upload-key.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Ironman Release,OU=Mobile,O=Ironman,L=SanFrancisco,S=CA,C=US"
-            echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/app/my-upload-key.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-          fi
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build Release APK and App Bundle
-        run: ./gradlew :app:assembleRelease :app:bundleRelease
+        run: ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
 
       - name: Package release artifacts & SHA-256 checksums
         run: |
@@ -75,10 +92,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: "IRONMAN ${{ steps.version.outputs.tag }}"
           body_path: RELEASE_NOTES.md
           prerelease: false
           make_latest: true
+          fail_on_unmatched_files: true
           files: |
             release-dist/*.apk
             release-dist/*.aab

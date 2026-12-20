@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_ironman_core_1797779388930"
+        android:drawable="@drawable/ic_ironman_core_logo"
         android:gravity="center" />
 </layer-list>
