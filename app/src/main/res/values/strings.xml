@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Ironman</string>
+    <string name="accessibility_service_description">Allows Ironman to read visible UI elements, summarize screens, and perform user-confirmed taps, scrolls, and text entry when explicitly activated.</string>
+    <string name="accessibility_service_label">Ironman Assistant Control</string>
+    <string name="notification_channel_voice_name">Ironman Voice &amp; Agents</string>
+    <string name="notification_channel_voice_desc">Active status for Ironman listening, screen understanding, and agent tasks.</string>
+    <string name="quick_tile_label">Ask Ironman</string>
+</resources>
