@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.security.MessageDigest
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +17,18 @@ android {
     applicationId = "com.aistudio.ironman.jxrtkp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0.0"
+    val autoVersionCode = providers.gradleProperty("releaseVersionCode")
+      .orElse(providers.environmentVariable("RELEASE_VERSION_CODE"))
+      .map { it.trim().toIntOrNull() ?: 1 }
+      .orElse(1)
+      .get()
+    val autoVersionName = providers.gradleProperty("releaseVersionName")
+      .orElse(providers.environmentVariable("RELEASE_VERSION_NAME"))
+      .map { it.trim().ifEmpty { "1.0.0" } }
+      .orElse("1.0.0")
+      .get()
+    versionCode = autoVersionCode
+    versionName = autoVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -140,4 +151,64 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
+}
+
+val packagedVersionName = providers.gradleProperty("releaseVersionName")
+  .orElse(providers.environmentVariable("RELEASE_VERSION_NAME"))
+  .map { it.trim().ifEmpty { "1.0.0" } }
+  .orElse("1.0.0")
+val packagedVersionCode = providers.gradleProperty("releaseVersionCode")
+  .orElse(providers.environmentVariable("RELEASE_VERSION_CODE"))
+  .map { it.trim().toIntOrNull() ?: 1 }
+  .orElse(1)
+
+tasks.register("packageGithubRelease") {
+  group = "publishing"
+  description = "Builds signed release APK and AAB with SHA-256 checksums for GitHub Releases."
+  dependsOn("assembleRelease", "bundleRelease")
+
+  val buildDirProvider = layout.buildDirectory
+  val verNameProvider = packagedVersionName
+  val verCodeProvider = packagedVersionCode
+
+  doLast {
+    val verName = verNameProvider.get()
+    val verCode = verCodeProvider.get()
+    val rootOut = buildDirProvider.get().asFile
+    val distDir = rootOut.resolve("outputs/github-release").apply { mkdirs() }
+    distDir.listFiles()?.forEach { it.delete() }
+
+    val apkFiles = rootOut.resolve("outputs/apk/release")
+      .walkTopDown()
+      .filter { it.isFile && it.extension == "apk" }
+      .toList()
+    val apkFile = apkFiles.firstOrNull { it.name == "app-release.apk" }
+      ?: apkFiles.firstOrNull()
+      ?: error("No release APK found under outputs/apk/release")
+
+    val aabFiles = rootOut.resolve("outputs/bundle/release")
+      .walkTopDown()
+      .filter { it.isFile && it.extension == "aab" }
+      .toList()
+    val aabFile = aabFiles.firstOrNull { it.name == "app-release.aab" }
+      ?: aabFiles.firstOrNull()
+      ?: error("No release AAB found under outputs/bundle/release")
+
+    val tag = "v$verName"
+    val outApk = distDir.resolve("ironman-$tag-release.apk")
+    val outAab = distDir.resolve("ironman-$tag-release.aab")
+    apkFile.copyTo(outApk, overwrite = true)
+    aabFile.copyTo(outAab, overwrite = true)
+
+    val digest = MessageDigest.getInstance("SHA-256")
+    val checksumLines = listOf(outApk, outAab).map { artifact ->
+      val hash = digest.digest(artifact.readBytes()).joinToString("") { b -> "%02x".format(b) }
+      "$hash  ${artifact.name}"
+    }
+    distDir.resolve("checksums-sha256.txt").writeText(checksumLines.joinToString("\n") + "\n")
+    distDir.resolve("release-meta.txt").writeText(
+      "TAG=$tag\nVERSION_NAME=$verName\nVERSION_CODE=$verCode\nAPK=${outApk.name}\nAAB=${outAab.name}\n"
+    )
+    println("Packaged signed GitHub release $tag (code $verCode) in ${distDir.absolutePath}")
+  }
 }

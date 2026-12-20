@@ -7,13 +7,18 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional semantic version override (e.g. 1.2.0)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
   release:
-    name: Verify, Build & Publish Release
+    name: Verify, Build & Publish Signed Release
     runs-on: ubuntu-latest
 
     steps:
@@ -31,74 +36,52 @@ jobs:
 
       - name: Accept SDK licenses & install target platform
         run: |
+          mkdir -p "${ANDROID_HOME}/licenses"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" "build-tools;36.0.0" || true
-
-      - name: Prepare debug & release signing keystores
-        run: |
-          chmod +x gradlew
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
-            fi
-          fi
-          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
-            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=${{ secrets.ANDROID_STORE_PASSWORD }}" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
-          else
-            rm -f "${{ github.workspace }}/my-upload-key.jks"
-            keytool -genkeypair -v -keystore "${{ github.workspace }}/my-upload-key.jks" -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Ironman Release,OU=Mobile,O=Ironman,L=SanFrancisco,S=CA,C=US"
-            echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-          fi
+          sdkmanager "platforms;android-37" "build-tools;36.0.0" || sdkmanager --channel=3 "platforms;android-37" || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Determine release version
-        id: version
+      - name: Run release verification, versioning & signed APK/AAB build
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RELEASE_VERSION_NAME: ${{ github.event.inputs.version_name }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            TAG="${GITHUB_REF_NAME}"
-          else
-            VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-            TAG="v${VERSION_NAME:-1.0.0}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          chmod +x scripts/release.sh
+          ./scripts/release.sh --cleanup-ephemeral-keystore
 
-      - name: Run unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-
-      - name: Build Release APK and App Bundle
-        run: ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
-
-      - name: Package release artifacts & SHA-256 checksums
-        run: |
-          mkdir -p release-dist
-          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n1)
-          AAB_SRC=$(find app/build/outputs/bundle/release -name "*.aab" | head -n1)
-          cp "${APK_SRC}" "release-dist/ironman-${{ steps.version.outputs.tag }}-release.apk"
-          cp "${AAB_SRC}" "release-dist/ironman-${{ steps.version.outputs.tag }}-release.aab"
-          (cd release-dist && sha256sum * > checksums-sha256.txt)
-          ls -lh release-dist/
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: "IRONMAN ${{ steps.version.outputs.tag }}"
-          body_path: RELEASE_NOTES.md
-          prerelease: false
-          make_latest: true
-          fail_on_unmatched_files: true
-          files: |
-            release-dist/*.apk
-            release-dist/*.aab
-            release-dist/checksums-sha256.txt
+          name: ironman-release-bundle
+          path: app/build/outputs/github-release/*
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source app/build/outputs/github-release/release-meta.txt
+          echo "Publishing GitHub Release $TAG (code=$VERSION_CODE)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "app/build/outputs/github-release/${APK}" \
+              "app/build/outputs/github-release/${AAB}" \
+              "app/build/outputs/github-release/checksums-sha256.txt" \
+              --clobber
+            gh release edit "$TAG" \
+              --title "IRONMAN ${TAG}" \
+              --notes-file RELEASE_NOTES.md \
+              --latest
+          else
+            gh release create "$TAG" \
+              "app/build/outputs/github-release/${APK}" \
+              "app/build/outputs/github-release/${AAB}" \
+              "app/build/outputs/github-release/checksums-sha256.txt" \
+              --target "${{ github.sha }}" \
+              --title "IRONMAN ${TAG}" \
+              --notes-file RELEASE_NOTES.md \
+              --latest
+          fi

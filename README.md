@@ -91,18 +91,22 @@ IRONMAN follows **Clean Architecture** and **MVVM** with Jetpack Compose, StateF
 # 1. Run full Robolectric & JVM verification suite
 ./gradlew :app:testDebugUnitTest
 
-# 2. Build Release APK & Play App Bundle
-./gradlew :app:assembleRelease :app:bundleRelease
+# 2. Build signed Release APK, App Bundle & SHA-256 checksums via Gradle task
+./gradlew :app:packageGithubRelease -PreleaseVersionName=1.0.0 -PreleaseVersionCode=1
+
+# Or run the all-in-one CI/CD release script (auto-provisions keystores & version):
+./scripts/release.sh
 
 # Outputs:
-#   app/build/outputs/apk/release/app-release.apk
-#   app/build/outputs/bundle/release/app-release.aab
+#   app/build/outputs/github-release/ironman-v1.0.0-release.apk
+#   app/build/outputs/github-release/ironman-v1.0.0-release.aab
+#   app/build/outputs/github-release/checksums-sha256.txt
 ```
 
 ### Automated CI & Release Pipeline
 
 - **CI Verification** (`.github/workflows/android-ci.yml`): Runs unit tests and debug builds on pull requests and `main` commits.
-- **Automated Releases** (`.github/workflows/android-release.yml`): Triggered automatically on `main` pushes, semantic version tags (`v*.*.*`), or manual workflow dispatch—builds release APK & AAB packages, generates SHA-256 checksums, and updates the GitHub Release assets automatically.
+- **Automated Releases** (`.github/workflows/android-release.yml` + `scripts/release.sh`): Triggered automatically on `main` pushes, semantic version tags (`v*.*.*`), or manual workflow dispatch—auto-increments `versionName`/`versionCode`, runs `:app:packageGithubRelease`, computes SHA-256 checksums, and publishes/updates GitHub Release assets automatically.
 
 ---
 

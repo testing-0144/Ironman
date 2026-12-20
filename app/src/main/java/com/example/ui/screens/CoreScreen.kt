@@ -188,25 +188,17 @@ fun CoreScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Subtle atmospheric Liquid Glass background image
+        // Clean subtle obsidian backdrop
         if (ext.isDark) {
-            Image(
-                painter = painterResource(id = R.drawable.img_arc_atmosphere_1797779389086),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.35f)
-            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xCC050912),
-                                Color(0x77050912),
-                                Color(0xEE050912)
+                                Color(0xFF060A12),
+                                Color(0xFF080E18),
+                                Color(0xFF050810)
                             )
                         )
                     )

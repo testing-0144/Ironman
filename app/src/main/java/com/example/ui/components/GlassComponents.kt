@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,15 +47,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.OrbState
 import com.example.ui.theme.LocalIronmanColors
 import kotlin.math.PI
@@ -302,9 +307,9 @@ fun IronmanOrb(
                 )
             }
 
-            // Outer segmented orbital ring
-            val outerR = baseRadius * if (compact) 0.88f else 0.78f
-            val ringStroke = if (compact) 2.2.dp.toPx() else 3.2.dp.toPx()
+            // Outer segmented orbital ring framing the IRONMAN logo
+            val outerR = baseRadius * if (compact) 0.92f else 0.85f
+            val ringStroke = if (compact) 2.2.dp.toPx() else 3.0.dp.toPx()
             drawArc(
                 color = primaryColor.copy(alpha = 0.82f),
                 startAngle = spin,
@@ -324,64 +329,9 @@ fun IronmanOrb(
                 style = Stroke(width = ringStroke * 0.68f, cap = StrokeCap.Round)
             )
 
-            // Counter-rotating inner precision ring
-            val innerR = baseRadius * if (compact) 0.68f else 0.60f
-            drawArc(
-                color = primaryColor.copy(alpha = 0.55f),
-                startAngle = -spin * 1.45f,
-                sweepAngle = 145f,
-                useCenter = false,
-                topLeft = Offset(center.x - innerR, center.y - innerR),
-                size = Size(innerR * 2f, innerR * 2f),
-                style = Stroke(width = if (compact) 1.4.dp.toPx() else 2.dp.toPx(), cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = Color.White.copy(alpha = 0.42f),
-                startAngle = -spin * 1.45f + 185f,
-                sweepAngle = 108f,
-                useCenter = false,
-                topLeft = Offset(center.x - innerR, center.y - innerR),
-                size = Size(innerR * 2f, innerR * 2f),
-                style = Stroke(width = if (compact) 1.dp.toPx() else 1.5.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            // Liquid glass core sphere
-            val coreR = baseRadius * (if (compact) 0.48f else 0.40f) * dynamicScale.coerceAtMost(1.10f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.94f),
-                        primaryColor.copy(alpha = 0.85f),
-                        secondaryColor.copy(alpha = 0.68f),
-                        Color(0xFF06101F).copy(alpha = 0.96f)
-                    ),
-                    center = Offset(center.x - coreR * 0.22f, center.y - coreR * 0.24f),
-                    radius = coreR * 1.3f
-                ),
-                radius = coreR,
-                center = center
-            )
-
-            // Inner glowing arc-reactor inverted triangle emblem
-            val triR = coreR * 0.48f
-            val triangle = Path().apply {
-                moveTo(center.x, center.y + triR * 0.95f)
-                lineTo(center.x - triR * 0.92f, center.y - triR * 0.62f)
-                lineTo(center.x + triR * 0.92f, center.y - triR * 0.62f)
-                close()
-            }
-            drawPath(
-                path = triangle,
-                color = Color.White.copy(alpha = 0.90f),
-                style = Stroke(
-                    width = if (compact) 1.5.dp.toPx() else 2.4.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            )
-
-            // Orbiting telemetry node markers (full-size hero orb)
+            // Orbiting telemetry node markers (full-size hero)
             if (!compact) {
-                val tickRadius = baseRadius * 0.90f
+                val tickRadius = baseRadius * 0.93f
                 for (i in 0 until 16) {
                     val angle = (i * 22.5 + spin * 0.22) * PI / 180.0
                     val p = Offset(
@@ -396,6 +346,33 @@ fun IronmanOrb(
                     )
                 }
             }
+        }
+
+        // Centered IRONMAN Logo emblem replacing synthetic Canvas sphere/triangle
+        val logoScale = (0.96f + (breathe - 0.98f) * 0.45f + amplitude * 0.08f).coerceIn(0.92f, 1.12f)
+        Surface(
+            modifier = Modifier
+                .fillMaxSize(if (compact) 0.78f else 0.72f)
+                .graphicsLayer {
+                    scaleX = logoScale
+                    scaleY = logoScale
+                },
+            shape = CircleShape,
+            color = Color(0xFF151518),
+            border = BorderStroke(
+                width = if (compact) 1.2.dp else 1.8.dp,
+                color = primaryColor.copy(alpha = if (isLive) 0.85f else 0.45f)
+            ),
+            shadowElevation = if (isLive) 12.dp else 6.dp
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_ironman_core_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+            )
         }
     }
 }
