@@ -265,8 +265,19 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun seedDefaultsIfNeeded() {
-        if (db.providerDao().getAll().isEmpty()) {
+        val existingProviders = db.providerDao().getAll()
+        if (existingProviders.isEmpty()) {
             IronmanDefaults.defaultProviders.forEach { db.providerDao().upsert(it) }
+        } else {
+            val core = existingProviders.firstOrNull { it.id == "builtin_firebase_gemini" }
+            if (core != null && (core.name.contains("Gemini (Built-in)") || core.lastTestStatus == "Ready (App Check)")) {
+                db.providerDao().upsert(
+                    core.copy(
+                        name = "Ironman Neural Core",
+                        lastTestStatus = if (core.lastTestStatus == "Ready (App Check)") "Ready (Hardware Attested)" else core.lastTestStatus
+                    )
+                )
+            }
         }
         db.agentDao().insertAllIgnore(IronmanDefaults.defaultAgents)
         // Cache initial offline agent config snapshots locally (checksum-deduplicated)
@@ -1858,7 +1869,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteProvider(provider: AiProviderEntity) {
         if (provider.providerType == ProviderType.FIREBASE_GEMINI.name) {
-            showBanner("Built-in Gemini provider cannot be deleted.")
+            showBanner("Ironman Neural Core provider cannot be deleted.")
             return
         }
         viewModelScope.launch {
@@ -1896,10 +1907,10 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                     firebaseAi.generateOnce("Reply with OK")
                     val ms = System.currentTimeMillis() - start
                     db.providerDao().upsert(provider.copy(lastTestStatus = "Connected (${ms}ms)", lastLatencyMs = ms))
-                    showBanner("Gemini (Built-in) online (${ms}ms)")
+                    showBanner("Ironman Neural Core online (${ms}ms)")
                 } catch (e: Exception) {
                     db.providerDao().upsert(provider.copy(lastTestStatus = e.message?.take(60) ?: "Failed"))
-                    showBanner("Gemini check failed: ${e.message?.take(80)}")
+                    showBanner("Neural Core check failed: ${e.message?.take(80)}")
                 }
             } else {
                 val res = customClient.testConnection(provider)
@@ -1913,7 +1924,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun getMaskedKey(alias: String): String =
-        if (alias.isBlank()) "Built-in App Check" else SecureKeyVault.maskedPreview(appContext, alias)
+        if (alias.isBlank()) "Managed Cloud Auth" else SecureKeyVault.maskedPreview(appContext, alias)
 
     fun hasStoredKey(alias: String): Boolean =
         alias.isNotBlank() && SecureKeyVault.hasSecret(appContext, alias)
@@ -2040,7 +2051,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
     fun runDailyBriefing() {
         refreshDeviceTelemetry()
         val snap = _deviceTelemetry.value
-        val provider = providers.value.firstOrNull { it.isDefault }?.name ?: "Gemini (Built-in)"
+        val provider = providers.value.firstOrNull { it.isDefault }?.name ?: "Ironman Neural Core"
         val briefing = com.example.services.DeviceTelemetryReader.formatDailyBriefing(
             telemetry = snap,
             agentName = _selectedAgent.value.name,

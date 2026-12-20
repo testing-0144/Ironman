@@ -195,7 +195,7 @@ fun ScreenControlScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Select any screenshot using the Android Photo Picker (no broad storage permission needed). Gemini extracts OCR, UI buttons, and suggests actions.",
+                    text = "Select any screenshot using the Android Photo Picker (no broad storage permission needed). Ironman Vision extracts OCR, UI buttons, and suggests actions.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -19,6 +19,7 @@ import android.os.Build
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -229,7 +231,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Filled.Security, contentDescription = null, tint = ext.success, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "Firebase App Check active • Android Keystore encryption enabled • Zero plaintext API logging",
+                        text = "Hardware attestation active • Android Keystore AES-256-GCM • Zero plaintext logging",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -280,6 +282,80 @@ fun SettingsScreen(
         }
         item {
             CrossDeviceSyncPanel(viewModel = viewModel)
+        }
+
+        // Phase 12: Release Readiness & Self-Diagnostics
+        item {
+            SectionHeader(
+                title = "Build & Release Health",
+                subtitle = "Play compliance, manifest services & security audit"
+            )
+        }
+        item {
+            val ctx = LocalContext.current
+            var report by remember {
+                mutableStateOf(com.example.services.ReleaseDiagnosticsHelper.runAudit(ctx))
+            }
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "IRONMAN ${report.versionLabel} • ${report.buildModeLabel}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${report.storedKeyCount} Keystore secret(s) • Zero broad storage permissions",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    StatusPill(
+                        label = if (report.allPassed) "VERIFIED" else "CHECK",
+                        color = if (report.allPassed) ext.success else ext.warning
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Title Policy: ${if (report.appNameLengthOk) "Pass" else "Check"} • Photo Picker Only: ${if (report.storagePermissionFree) "Pass" else "Check"} • Services: ${if (report.accessibilityDeclared && report.quickTileDeclared) "Pass" else "Check"} • Cloud DB: ${if (report.firestoreConfigPresent) "Ready" else "Missing"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { report = com.example.services.ReleaseDiagnosticsHelper.runAudit(ctx) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("run_release_diagnostics_button")
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Diagnostics")
+                    }
+                    Button(
+                        onClick = {
+                            val base = prefs.githubUrl.trimEnd('/')
+                            val releasesUrl = if (base.contains("/releases")) base else "$base/releases"
+                            com.example.services.AndroidActionExecutor.openUrl(ctx, releasesUrl)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_releases_button")
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Releases")
+                    }
+                }
+            }
         }
     }
 

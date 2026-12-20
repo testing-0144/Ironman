@@ -36,7 +36,7 @@ class Phase9AssistantTest {
         val briefing = DeviceTelemetryReader.formatDailyBriefing(
             telemetry = fake,
             agentName = "Conzyx Coder",
-            providerName = "Gemini (Built-in)",
+            providerName = "Ironman Neural Core",
             memoryCount = 6,
             cachedRunsCount = 3,
             accessibilityConnected = true

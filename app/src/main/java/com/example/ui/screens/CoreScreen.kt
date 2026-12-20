@@ -132,7 +132,7 @@ fun CoreScreen(
     val defaultProvider = remember(providers) {
         providers.firstOrNull { it.isDefault }
     }
-    val defaultProviderName = defaultProvider?.name ?: "Gemini (Built-in)"
+    val defaultProviderName = defaultProvider?.name ?: "Ironman Neural Core"
     val enabledAgentsCount = remember(agents) { agents.count { it.isEnabled } }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(

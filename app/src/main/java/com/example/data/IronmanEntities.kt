@@ -19,7 +19,7 @@ enum class ProviderType(
     val requiresApiKey: Boolean
 ) {
     FIREBASE_GEMINI(
-        displayName = "Gemini (Built-in)",
+        displayName = "Ironman Neural Core",
         defaultBaseUrl = "firebase://ai-logic",
         defaultModel = "gemini-4-hydrogen",
         requiresApiKey = false
@@ -76,7 +76,7 @@ enum class VoiceLanguage(val label: String, val localeTag: String) {
 }
 
 enum class TtsEngine(val label: String) {
-    ANDROID_TTS("Android Built-in TTS"),
+    ANDROID_TTS("Android Speech Engine"),
     KOKORO_REMOTE("Kokoro Open TTS (Remote)")
 }
 
@@ -100,7 +100,7 @@ data class ChatMessageEntity(
     val role: String, // "user", "assistant", "system"
     val content: String,
     val agentName: String = "Orchestrator",
-    val providerLabel: String = "Gemini",
+    val providerLabel: String = "Ironman Core",
     val latencyMs: Long = 0L,
     val timestamp: Long = System.currentTimeMillis()
 )

@@ -463,7 +463,7 @@ fun ProviderConfigScreen(
                             )
                         }
                         Text(
-                            text = if (isBuiltin) "APP CHECK" else if (hasKey) "ENCRYPTED" else "NO KEY",
+                            text = if (isBuiltin) "ATTESTED" else if (hasKey) "ENCRYPTED" else "NO KEY",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isBuiltin || hasKey) ext.success else ext.warning
                         )

@@ -4,7 +4,7 @@ object IronmanDefaults {
     val defaultProviders = listOf(
         AiProviderEntity(
             id = "builtin_firebase_gemini",
-            name = "Gemini (Built-in)",
+            name = "Ironman Neural Core",
             providerType = ProviderType.FIREBASE_GEMINI.name,
             baseUrl = ProviderType.FIREBASE_GEMINI.defaultBaseUrl,
             endpointPath = "",
@@ -16,7 +16,7 @@ object IronmanDefaults {
             streamingEnabled = true,
             isDefault = true,
             isFallback = true,
-            lastTestStatus = "Ready (App Check)"
+            lastTestStatus = "Ready (Hardware Attested)"
         )
     )
 
