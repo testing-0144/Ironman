@@ -1,10 +1,15 @@
 package com.example
 
+import android.speech.RecognizerIntent
+import com.example.ai.CustomProviderClient
 import com.example.ai.FreefallCoordinateGrounder
 import com.example.ai.IntentRouter
 import com.example.ai.IronmanIntentType
 import com.example.ai.SemanticMemoryRetriever
+import com.example.ai.VoiceEngine
 import com.example.data.MemoryEntity
+import com.example.data.ProviderType
+import com.example.data.VoiceLanguage
 import com.example.ide.ConzyxDiagnosticsEngine
 import com.example.ide.ConzyxDiffEngine
 import com.example.ide.DiagnosticSeverity
@@ -93,5 +98,64 @@ class AllReposEngineTest {
         assertEquals(1920f, py, 1f)
         assertEquals(400, targets[1].normX)
         assertEquals(450, targets[1].normY)
+    }
+
+    @Test
+    fun customProviderClient_resolvesNvidiaAndCustomUrlsWithout405Duplication() {
+        assertEquals(
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            CustomProviderClient.resolveEndpointUrl(
+                "https://integrate.api.nvidia.com",
+                "/chat/completions",
+                ProviderType.CUSTOM_OPENAI.name
+            )
+        )
+        assertEquals(
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            CustomProviderClient.resolveEndpointUrl(
+                "https://integrate.api.nvidia.com/v1/chat/completions/",
+                "/chat/completions",
+                ProviderType.CUSTOM_OPENAI.name
+            )
+        )
+        assertEquals(
+            "https://api.openai.com/v1/chat/completions",
+            CustomProviderClient.resolveEndpointUrl(
+                "http://api.openai.com/v1",
+                "/v1/chat/completions",
+                ProviderType.OPENAI.name
+            )
+        )
+        assertEquals(
+            "http://localhost:11434/v1/chat/completions",
+            CustomProviderClient.resolveEndpointUrl(
+                "localhost:11434/v1",
+                "/chat/completions",
+                ProviderType.OLLAMA.name
+            )
+        )
+        assertEquals(
+            "https://api.anthropic.com/v1/messages",
+            CustomProviderClient.resolveEndpointUrl(
+                "https://api.anthropic.com/v1",
+                "",
+                ProviderType.ANTHROPIC.name
+            )
+        )
+
+        val parsed = CustomProviderClient.parseSingleResponseJson(
+            """{"choices":[{"message":{"content":"Hello from NVIDIA NIM"}}]}""",
+            isAnthropic = false
+        )
+        assertEquals("Hello from NVIDIA NIM", parsed)
+    }
+
+    @Test
+    fun voiceEngine_buildsSpeechIntentWithLanguageAndPartials() {
+        val intent = VoiceEngine.buildRecognizerIntent(VoiceLanguage.HINGLISH, "com.example")
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, intent.action)
+        assertEquals(VoiceLanguage.HINGLISH.localeTag, intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        assertTrue(intent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false))
+        assertEquals("com.example", intent.getStringExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE))
     }
 }

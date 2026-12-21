@@ -76,9 +76,11 @@ private data class ProviderPreset(
     val label: String,
     val keyHint: String,
     val keyPrefix: String,
+    val defaultBaseUrl: String,
     val defaultEndpoint: String,
     val defaultAuth: AuthType,
-    val models: List<String>
+    val models: List<String>,
+    val showUrlProminent: Boolean = false
 )
 
 private val providerPresets = listOf(
@@ -87,15 +89,33 @@ private val providerPresets = listOf(
         label = "OpenAI",
         keyHint = "sk-proj-...",
         keyPrefix = "sk-",
+        defaultBaseUrl = ProviderType.OPENAI.defaultBaseUrl,
         defaultEndpoint = "/chat/completions",
         defaultAuth = AuthType.BEARER,
         models = listOf("gpt-4o-mini", "gpt-4o", "o3-mini", "gpt-4.1-mini")
+    ),
+    ProviderPreset(
+        type = ProviderType.CUSTOM_OPENAI,
+        label = "NVIDIA NIM",
+        keyHint = "nvapi-...",
+        keyPrefix = "nvapi-",
+        defaultBaseUrl = "https://integrate.api.nvidia.com/v1",
+        defaultEndpoint = "/chat/completions",
+        defaultAuth = AuthType.BEARER,
+        models = listOf(
+            "meta/llama-3.3-70b-instruct",
+            "deepseek-ai/deepseek-r1",
+            "qwen/qwen2.5-72b-instruct",
+            "mistralai/mistral-large-2-instruct"
+        ),
+        showUrlProminent = true
     ),
     ProviderPreset(
         type = ProviderType.ANTHROPIC,
         label = "Anthropic",
         keyHint = "sk-ant-api03-...",
         keyPrefix = "sk-ant-",
+        defaultBaseUrl = ProviderType.ANTHROPIC.defaultBaseUrl,
         defaultEndpoint = "/messages",
         defaultAuth = AuthType.X_API_KEY,
         models = listOf("claude-sonnet-4-20250514", "claude-3-5-haiku-latest", "claude-opus-4-20250514")
@@ -105,6 +125,7 @@ private val providerPresets = listOf(
         label = "OpenRouter",
         keyHint = "sk-or-v1-...",
         keyPrefix = "sk-or-",
+        defaultBaseUrl = ProviderType.OPENROUTER.defaultBaseUrl,
         defaultEndpoint = "/chat/completions",
         defaultAuth = AuthType.BEARER,
         models = listOf(
@@ -119,27 +140,54 @@ private val providerPresets = listOf(
         label = "Gemini API",
         keyHint = "AIza...",
         keyPrefix = "AIza",
+        defaultBaseUrl = ProviderType.GEMINI_API.defaultBaseUrl,
         defaultEndpoint = "/chat/completions",
         defaultAuth = AuthType.BEARER,
         models = listOf("gemini-2.5-flash", "gemini-2.5-pro")
+    ),
+    ProviderPreset(
+        type = ProviderType.CUSTOM_OPENAI,
+        label = "Groq",
+        keyHint = "gsk_...",
+        keyPrefix = "gsk_",
+        defaultBaseUrl = "https://api.groq.com/openai/v1",
+        defaultEndpoint = "/chat/completions",
+        defaultAuth = AuthType.BEARER,
+        models = listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "mixtral-8x7b-32768"),
+        showUrlProminent = true
+    ),
+    ProviderPreset(
+        type = ProviderType.CUSTOM_OPENAI,
+        label = "DeepSeek",
+        keyHint = "sk-...",
+        keyPrefix = "sk-",
+        defaultBaseUrl = "https://api.deepseek.com/v1",
+        defaultEndpoint = "/chat/completions",
+        defaultAuth = AuthType.BEARER,
+        models = listOf("deepseek-chat", "deepseek-reasoner"),
+        showUrlProminent = true
     ),
     ProviderPreset(
         type = ProviderType.OLLAMA,
         label = "Ollama",
         keyHint = "Optional (local)",
         keyPrefix = "",
+        defaultBaseUrl = ProviderType.OLLAMA.defaultBaseUrl,
         defaultEndpoint = "/chat/completions",
         defaultAuth = AuthType.NONE,
-        models = listOf("llama3.2", "qwen2.5:7b", "mistral")
+        models = listOf("llama3.2", "qwen2.5:7b", "mistral"),
+        showUrlProminent = true
     ),
     ProviderPreset(
         type = ProviderType.CUSTOM_OPENAI,
         label = "Custom API",
         keyHint = "Optional API key",
         keyPrefix = "",
+        defaultBaseUrl = "https://api.openai.com/v1",
         defaultEndpoint = "/chat/completions",
         defaultAuth = AuthType.BEARER,
-        models = listOf("default")
+        models = listOf("default"),
+        showUrlProminent = true
     )
 )
 
@@ -323,7 +371,7 @@ fun ProviderConfigScreen(
                         showForm = false
                         editingProvider = null
                     },
-                    onSave = { name, type, baseUrl, endpoint, modelId, authType, apiKey, headers, temp, maxTok, timeout, stream ->
+                    onSave = { name, type, baseUrl, endpoint, modelId, authType, apiKey, headers, temp, maxTok, timeout, stream, setAsDefault ->
                         viewModel.saveProvider(
                             existingId = editingProvider?.id,
                             name = name,
@@ -337,7 +385,8 @@ fun ProviderConfigScreen(
                             temperature = temp,
                             maxTokens = maxTok,
                             timeoutSeconds = timeout,
-                            streaming = stream
+                            streaming = stream,
+                            setAsDefault = setAsDefault
                         )
                         keyRefreshTick++
                         showForm = false
@@ -554,13 +603,13 @@ private fun ProviderInlineForm(
     existing: AiProviderEntity?,
     hasExistingKey: Boolean,
     onCancel: () -> Unit,
-    onSave: (String, ProviderType, String, String, String, AuthType, String, String, Float, Int, Int, Boolean) -> Unit
+    onSave: (String, ProviderType, String, String, String, AuthType, String, String, Float, Int, Int, Boolean, Boolean) -> Unit
 ) {
     val ext = LocalIronmanColors.current
     var name by remember(preset, existing) { mutableStateOf(existing?.name ?: preset.label) }
     var apiKey by remember(preset, existing) { mutableStateOf("") }
     var showApiKey by remember { mutableStateOf(false) }
-    var baseUrl by remember(preset, existing) { mutableStateOf(existing?.baseUrl ?: preset.type.defaultBaseUrl) }
+    var baseUrl by remember(preset, existing) { mutableStateOf(existing?.baseUrl ?: preset.defaultBaseUrl) }
     var endpoint by remember(preset, existing) { mutableStateOf(existing?.endpointPath ?: preset.defaultEndpoint) }
     var modelId by remember(preset, existing) { mutableStateOf(existing?.modelId ?: preset.models.first()) }
     var authType by remember(preset, existing) {
@@ -574,7 +623,15 @@ private fun ProviderInlineForm(
     var maxTokens by remember(preset, existing) { mutableStateOf((existing?.maxTokens ?: 2048).toString()) }
     var timeout by remember(preset, existing) { mutableStateOf((existing?.timeoutSeconds ?: 30).toString()) }
     var streaming by remember(preset, existing) { mutableStateOf(existing?.streamingEnabled ?: true) }
+    var setAsDefault by remember(preset, existing) { mutableStateOf(existing?.isDefault ?: true) }
     var showAdvanced by remember { mutableStateOf(false) }
+    val resolvedPreview = remember(baseUrl, endpoint, preset) {
+        com.example.ai.CustomProviderClient.resolveEndpointUrl(
+            rawBaseUrl = baseUrl,
+            rawEndpointPath = endpoint,
+            providerType = preset.type.name
+        )
+    }
 
     val keyWarning = remember(apiKey, preset) {
         when {
@@ -682,20 +739,49 @@ private fun ProviderInlineForm(
                 .testTag("provider_model_input")
         )
 
+        if (preset.showUrlProminent || existing != null) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it },
+                label = { Text("Base URL") },
+                placeholder = { Text(preset.defaultBaseUrl) },
+                supportingText = if (resolvedPreview.isNotBlank()) {
+                    { Text("POST -> $resolvedPreview", style = MaterialTheme.typography.labelSmall) }
+                } else null,
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("provider_baseurl_input")
+            )
+        }
+
         Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Set as Default AI Engine", style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = setAsDefault, onCheckedChange = { setAsDefault = it })
+        }
+
+        Spacer(Modifier.height(4.dp))
         TextButton(onClick = { showAdvanced = !showAdvanced }) {
             Text(if (showAdvanced) "Hide Advanced Settings" else "Show Advanced (URL, Auth, Temp, Timeout)")
         }
 
         AnimatedVisibility(visible = showAdvanced) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text("Base URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (!preset.showUrlProminent && existing == null) {
+                    OutlinedTextField(
+                        value = baseUrl,
+                        onValueChange = { baseUrl = it },
+                        label = { Text("Base URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 OutlinedTextField(
                     value = endpoint,
                     onValueChange = { endpoint = it },
@@ -777,7 +863,8 @@ private fun ProviderInlineForm(
                         temperature,
                         maxTokens.toIntOrNull() ?: 2048,
                         timeout.toIntOrNull() ?: 30,
-                        streaming
+                        streaming,
+                        setAsDefault
                     )
                 },
                 enabled = name.isNotBlank() && modelId.isNotBlank(),

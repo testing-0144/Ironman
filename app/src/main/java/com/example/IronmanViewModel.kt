@@ -248,10 +248,22 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
     private var missionJob: Job? = null
     private var controlJob: Job? = null
     private var ideCopilotJob: Job? = null
+    @Volatile
+    private var lastTurnWasVoice: Boolean = false
 
     init {
         viewModelScope.launch {
             seedDefaultsIfNeeded()
+        }
+        voiceEngine.onPlaybackCompleted = {
+            if (preferences.value.continuousMode && lastTurnWasVoice && !voiceEngine.isListening.value) {
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(450)
+                    if (preferences.value.continuousMode && lastTurnWasVoice && !voiceEngine.isListening.value) {
+                        toggleListening()
+                    }
+                }
+            }
         }
         viewModelScope.launch {
             voiceEngine.isSpeaking.collect { speaking ->
@@ -308,6 +320,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
         missionJob?.cancel()
         controlJob?.cancel()
         ideCopilotJob?.cancel()
+        lastTurnWasVoice = false
         _ideCopilotLoading.value = false
         voiceEngine.stopListening()
         voiceEngine.stopSpeaking()
@@ -331,8 +344,9 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
     }
 
     // ---- Voice Controls ----
-    fun toggleListening() {
+    fun toggleListening(onNeedsSystemVoiceFallback: (() -> Unit)? = null) {
         if (voiceEngine.isListening.value) {
+            lastTurnWasVoice = false
             voiceEngine.stopListening()
             _orbState.value = OrbState.IDLE
             return
@@ -345,13 +359,40 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 sendMessage(transcript, fromVoice = true)
             },
             onError = { err ->
+                lastTurnWasVoice = false
                 _orbState.value = OrbState.IDLE
                 showBanner(err)
-            }
+            },
+            onNeedsSystemVoiceFallback = onNeedsSystemVoiceFallback
+        )
+    }
+
+    fun startIdeVoiceDictation(
+        onTranscript: (String) -> Unit,
+        onNeedsSystemVoiceFallback: (() -> Unit)? = null
+    ) {
+        if (voiceEngine.isListening.value) {
+            voiceEngine.stopListening()
+            _orbState.value = OrbState.IDLE
+            return
+        }
+        _orbState.value = OrbState.LISTENING
+        voiceEngine.startListening(
+            language = preferences.value.language,
+            onFinalResult = { transcript ->
+                _orbState.value = OrbState.IDLE
+                onTranscript(transcript)
+            },
+            onError = { err ->
+                _orbState.value = OrbState.IDLE
+                showBanner(err)
+            },
+            onNeedsSystemVoiceFallback = onNeedsSystemVoiceFallback
         )
     }
 
     fun stopSpeaking() {
+        lastTurnWasVoice = false
         voiceEngine.stopSpeaking()
         if (_orbState.value == OrbState.SPEAKING) _orbState.value = OrbState.IDLE
     }
@@ -398,6 +439,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
         val text = rawText.trim()
         if (text.isBlank()) return
 
+        lastTurnWasVoice = fromVoice
         activeJob?.cancel()
         activeJob = viewModelScope.launch {
             val agent = _selectedAgent.value
@@ -433,6 +475,33 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 com.example.ai.IronmanIntentType.DIAL_NUMBER -> {
                     val out = AndroidActionExecutor.openDialer(appContext, routed.primaryArg)
                     showBanner(out.message)
+                    out.message
+                }
+                com.example.ai.IronmanIntentType.OPEN_APP -> {
+                    val appName = routed.primaryArg
+                    val out = AndroidActionExecutor.launchAppByLabel(appContext, appName)
+                    if (!out.success) {
+                        val searchOut = AndroidActionExecutor.openUrl(appContext, "https://www.google.com/search?q=${android.net.Uri.encode(appName)}")
+                        showBanner("App '$appName' not found installed; opened web search.")
+                        "Opened web search for '$appName'."
+                    } else {
+                        showBanner(out.message)
+                        out.message
+                    }
+                }
+                com.example.ai.IronmanIntentType.OPEN_URL -> {
+                    val out = AndroidActionExecutor.openUrl(appContext, routed.primaryArg)
+                    showBanner(out.message)
+                    out.message
+                }
+                com.example.ai.IronmanIntentType.SEARCH_WEB -> {
+                    val query = routed.primaryArg
+                    val searchUrl = when {
+                        query.contains("youtube", ignoreCase = true) -> "https://www.youtube.com/results?search_query=${android.net.Uri.encode(query.removePrefix("youtube").trim())}"
+                        else -> "https://www.google.com/search?q=${android.net.Uri.encode(query)}"
+                    }
+                    val out = AndroidActionExecutor.openUrl(appContext, searchUrl)
+                    showBanner("Opened search: $query")
                     out.message
                 }
                 com.example.ai.IronmanIntentType.OPEN_IDE -> {
@@ -498,46 +567,48 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 .dropLast(1)
                 .map { it.role to it.content }
 
-            val allProviders = db.providerDao().getAll()
-            val defaultProvider = (if (agent.providerId.isNotBlank()) {
-                allProviders.firstOrNull { it.id == agent.providerId }?.copy(
-                    temperature = agent.temperature,
-                    maxTokens = agent.maxTokens,
-                    timeoutSeconds = agent.timeoutSeconds,
-                    streamingEnabled = agent.streamingEnabled
-                )
-            } else null)
-                ?: allProviders.firstOrNull { it.isDefault }
-                ?: IronmanDefaults.defaultProviders.first()
-            val fallbackProvider = db.providerDao().getFallback()
+            val chain = resolveProviderChain(preferredProviderId = agent.providerId).map { p ->
+                if (agent.providerId.isNotBlank() && p.id == agent.providerId) {
+                    p.copy(
+                        temperature = agent.temperature,
+                        maxTokens = agent.maxTokens,
+                        timeoutSeconds = agent.timeoutSeconds,
+                        streamingEnabled = agent.streamingEnabled
+                    )
+                } else p
+            }
+            val primaryProvider = chain.first()
 
             try {
-                var usedProvider = defaultProvider.name
-                val reply = try {
-                    invokeProvider(defaultProvider, fullSystemPrompt, historyPairs, text) { chunk ->
-                        _streamingReply.value = chunk
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (primaryErr: Exception) {
-                    if (fallbackProvider != null && fallbackProvider.id != defaultProvider.id) {
-                        Log.w("IronmanVM", "Default provider failed, trying fallback", primaryErr)
-                        usedProvider = "${fallbackProvider.name} (fallback)"
+                var usedProvider = primaryProvider.name
+                var primaryErr: Exception? = null
+                var lastErr: Exception? = null
+                var reply: String? = null
+                for ((index, candidate) in chain.withIndex()) {
+                    if (index > 0 && !isProviderUsable(candidate)) continue
+                    try {
                         _streamingReply.value = ""
-                        invokeProvider(fallbackProvider, fullSystemPrompt, historyPairs, text) { chunk ->
+                        usedProvider = if (index == 0) candidate.name else "${candidate.name} (auto-failover)"
+                        reply = invokeProvider(candidate, fullSystemPrompt, historyPairs, text) { chunk ->
                             _streamingReply.value = chunk
                         }
-                    } else {
-                        throw primaryErr
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("IronmanVM", "Provider ${candidate.name} failed", e)
+                        if (index == 0) primaryErr = e
+                        lastErr = e
                     }
                 }
+                val finalReply = reply ?: throw selectBestFailure(primaryProvider, primaryErr, lastErr)
 
                 val latency = System.currentTimeMillis() - startMs
                 _streamingReply.value = ""
                 db.chatMessageDao().insert(
                     ChatMessageEntity(
                         role = "assistant",
-                        content = reply,
+                        content = finalReply,
                         agentName = agent.name,
                         providerLabel = usedProvider,
                         latencyMs = latency
@@ -547,7 +618,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 _orbState.value = OrbState.IDLE
 
                 if (preferences.value.autoSpeakReplies && fromVoice) {
-                    speakText(reply)
+                    speakText(finalReply)
                 }
             } catch (e: CancellationException) {
                 _streamingReply.value = ""
@@ -555,7 +626,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 throw e
             } catch (e: Exception) {
                 Log.e("IronmanVM", "Chat generation failed", e)
-                val errMsg = e.localizedMessage ?: "AI request failed."
+                val errMsg = friendlyAiErrorMessage(e)
                 _streamingReply.value = ""
                 _orbState.value = OrbState.ERROR
                 db.chatMessageDao().insert(
@@ -563,11 +634,94 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                         role = "system",
                         content = "Error: $errMsg",
                         agentName = agent.name,
-                        providerLabel = defaultProvider.name
+                        providerLabel = primaryProvider.name
                     )
                 )
                 showBanner(errMsg)
             }
+        }
+    }
+
+    private fun isProviderUsable(provider: AiProviderEntity): Boolean {
+        if (provider.providerType == ProviderType.FIREBASE_GEMINI.name) return true
+        if (provider.providerType == ProviderType.OLLAMA.name) return provider.baseUrl.isNotBlank()
+        return provider.secretAlias.isBlank() || hasStoredKey(provider.secretAlias)
+    }
+
+    private fun isAppCheckError(e: Exception?): Boolean {
+        val msg = e?.localizedMessage?.lowercase().orEmpty()
+        return "app check" in msg || "token is invalid" in msg || "attestation" in msg
+    }
+
+    private fun selectBestFailure(
+        primaryProvider: AiProviderEntity,
+        primaryErr: Exception?,
+        lastErr: Exception?
+    ): Exception {
+        if (primaryErr != null &&
+            primaryProvider.providerType != ProviderType.FIREBASE_GEMINI.name &&
+            isAppCheckError(lastErr)
+        ) {
+            return primaryErr
+        }
+        return lastErr ?: primaryErr ?: IllegalStateException("No AI provider responded.")
+    }
+
+    private suspend fun resolveProviderChain(preferredProviderId: String = ""): List<AiProviderEntity> {
+        val all = db.providerDao().getAll().ifEmpty { IronmanDefaults.defaultProviders }
+        val preferred = preferredProviderId.takeIf { it.isNotBlank() }?.let { id ->
+            all.firstOrNull { it.id == id }
+        }
+        val defaultProv = all.firstOrNull { it.isDefault }
+        val fallbackProv = all.firstOrNull { it.isFallback }
+        val usableCustom = all.filter {
+            it.providerType != ProviderType.FIREBASE_GEMINI.name && isProviderUsable(it)
+        }
+        return buildList {
+            preferred?.let { add(it) }
+            defaultProv?.let { if (none { e -> e.id == it.id }) add(it) }
+            fallbackProv?.let { if (none { e -> e.id == it.id } && isProviderUsable(it)) add(it) }
+            usableCustom.forEach { if (none { e -> e.id == it.id }) add(it) }
+            all.firstOrNull { it.providerType == ProviderType.FIREBASE_GEMINI.name }
+                ?.let { if (none { e -> e.id == it.id }) add(it) }
+            if (isEmpty()) add(IronmanDefaults.defaultProviders.first())
+        }
+    }
+
+    private suspend fun generateWithActiveProviders(
+        systemPrompt: String,
+        userMessage: String,
+        history: List<Pair<String, String>> = emptyList(),
+        preferredProviderId: String = "",
+        onChunk: (String) -> Unit = {}
+    ): Pair<String, String> {
+        val chain = resolveProviderChain(preferredProviderId)
+        val primary = chain.first()
+        var primaryErr: Exception? = null
+        var lastError: Exception? = null
+        for ((index, candidate) in chain.withIndex()) {
+            if (index > 0 && !isProviderUsable(candidate)) continue
+            try {
+                val label = if (index == 0) candidate.name else "${candidate.name} (failover)"
+                val result = invokeProvider(candidate, systemPrompt, history, userMessage, onChunk)
+                return result to label
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("IronmanVM", "Active provider ${candidate.name} failed", e)
+                if (index == 0) primaryErr = e
+                lastError = e
+            }
+        }
+        throw selectBestFailure(primary, primaryErr, lastError)
+    }
+
+    private fun friendlyAiErrorMessage(e: Exception): String {
+        val raw = e.localizedMessage?.trim().orEmpty().ifBlank { "AI request failed." }
+        return if (isAppCheckError(e)) {
+            "Ironman Neural Core requires AI Studio or Play-verified App Check. On a sideloaded APK, add & set Gemini API (aistudio.google.com), NVIDIA NIM, OpenRouter, or OpenAI as Default in Setup -> Providers."
+        } else {
+            raw
         }
     }
 
@@ -626,7 +780,12 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 planSummary = preferredPlan?.summary ?: "Designing parallel DAG plan..."
             )
             try {
-                val llmBridge = com.example.agents.createDefaultLlmBridge(firebaseAi)
+                val llmBridge: suspend (String) -> String = { prompt ->
+                    generateWithActiveProviders(
+                        systemPrompt = "You are a specialized autonomous agent inside IRONMAN. Be accurate, concise, and practical.",
+                        userMessage = prompt
+                    ).first
+                }
                 val enabledEntities = db.agentDao().getEnabled()
                 val workers = mutableMapOf<String, com.example.agents.SpecializedAgent>()
 
@@ -661,14 +820,23 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 val taskRowIds = java.util.concurrent.ConcurrentHashMap<Int, Long>()
                 val orchestrator = com.example.agents.MultiAgentOrchestrator(
                     workers = workers,
-                    planner = { g, names -> firebaseAi.createMultiAgentPlan(g, names) },
+                    planner = { g, names ->
+                        val primary = resolveProviderChain().firstOrNull()
+                        if (primary?.providerType == ProviderType.FIREBASE_GEMINI.name) {
+                            runCatching { firebaseAi.createMultiAgentPlan(g, names) }
+                                .getOrElse { planMultiAgentWithProviders(g, names) }
+                        } else {
+                            planMultiAgentWithProviders(g, names)
+                        }
+                    },
                     synthesizer = { g, results ->
                         val summaryBlock = results.joinToString("\n\n") {
                             "${it.agentName} [${if (it.success) "VERIFIED" else "FAILED"}, attempts=${it.attempts}]: ${it.summary}"
                         }
-                        firebaseAi.generateOnce(
-                            "Synthesize these multi-agent outputs into one crisp executive summary for the goal \"$g\":\n\n$summaryBlock"
-                        )
+                        generateWithActiveProviders(
+                            systemPrompt = "You are an executive multi-agent mission synthesizer.",
+                            userMessage = "Synthesize these multi-agent outputs into one crisp executive summary for the goal \"$g\":\n\n$summaryBlock"
+                        ).first
                     }
                 )
 
@@ -986,9 +1154,8 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
             else "context: ${snippets.joinToString { "${it.fileName}(${it.score})" }}"
             _ideCopilotOutput.value = "Analyzing ($contextHint)...\n\n"
             try {
-                val reply = firebaseAi.streamReply(
+                val (reply, usedProvider) = generateWithActiveProviders(
                     systemPrompt = systemPrompt,
-                    historyPairs = emptyList(),
                     userMessage = userPrompt
                 ) { chunk ->
                     _ideCopilotOutput.value = "[$contextHint]\n\n$chunk"
@@ -998,14 +1165,49 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                     maxOutputTokens = (reply.length / 4).coerceAtLeast(64)
                 )
                 _budgetSnapshot.value = budgetStore.recordJob(finalCost)
-                _ideCopilotOutput.value = "[$contextHint • est $${"%.5f".format(finalCost)}]\n\n$reply"
+                _ideCopilotOutput.value = "[$contextHint • $usedProvider • est $${"%.5f".format(finalCost)}]\n\n$reply"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _ideCopilotOutput.value = "AI Copilot error: ${e.localizedMessage ?: "request failed"}"
+                _ideCopilotOutput.value = "AI Copilot error: ${friendlyAiErrorMessage(e)}"
             } finally {
                 _ideCopilotLoading.value = false
             }
+        }
+    }
+
+    private suspend fun planMultiAgentWithProviders(
+        goal: String,
+        availableAgents: List<String>
+    ): com.example.ai.MultiAgentPlan {
+        return runCatching {
+            val (raw, _) = generateWithActiveProviders(
+                systemPrompt = "You are IRONMAN's DAG task planner. Return valid JSON only with fields: summary (string) and steps (array of {agentName, subTask, parallelGroup}).",
+                userMessage = "Goal: $goal\nAvailable agents: ${availableAgents.joinToString(", ")}\nPick 2 to 4 best agents."
+            )
+            val jsonStart = raw.indexOf('{')
+            val jsonEnd = raw.lastIndexOf('}')
+            val jsonStr = if (jsonStart >= 0 && jsonEnd > jsonStart) raw.substring(jsonStart, jsonEnd + 1) else raw
+            val obj = org.json.JSONObject(jsonStr)
+            val arr = obj.optJSONArray("steps")
+            val steps = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.getJSONObject(i)
+                        add(
+                            com.example.ai.PlannedSubTask(
+                                agentName = s.optString("agentName", availableAgents.firstOrNull() ?: "Coding Agent"),
+                                subTask = s.optString("subTask", goal),
+                                parallelGroup = s.optInt("parallelGroup", i + 1)
+                            )
+                        )
+                    }
+                }
+            }
+            if (steps.isEmpty()) com.example.agents.MultiAgentOrchestrator.buildStandardPipelinePlan(goal)
+            else com.example.ai.MultiAgentPlan(obj.optString("summary", "Multi-agent execution plan"), steps)
+        }.getOrElse {
+            com.example.agents.MultiAgentOrchestrator.buildStandardPipelinePlan(goal)
         }
     }
 
@@ -1310,7 +1512,42 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
     }
 
     suspend fun generateAgentDraft(description: String): com.example.ai.AgentBlueprint {
-        return firebaseAi.generateAgentBlueprint(description.trim())
+        val clean = description.trim()
+        val primary = resolveProviderChain().firstOrNull()
+        if (primary?.providerType == ProviderType.FIREBASE_GEMINI.name) {
+            runCatching { return firebaseAi.generateAgentBlueprint(clean) }
+        }
+        return runCatching {
+            val (raw, _) = generateWithActiveProviders(
+                systemPrompt = "Return valid JSON only with fields: name, role, description, systemPrompt, iconKey (sparkles|code|public|folder|search|phone|memory|hub|visibility|chat), allowedTools (array of strings), temperature (0.0-1.5), maxTokens (512-8192).",
+                userMessage = "Create a specialized IRONMAN agent for: $clean"
+            )
+            val jsonStart = raw.indexOf('{')
+            val jsonEnd = raw.lastIndexOf('}')
+            val jsonStr = if (jsonStart >= 0 && jsonEnd > jsonStart) raw.substring(jsonStart, jsonEnd + 1) else raw
+            val obj = org.json.JSONObject(jsonStr)
+            val toolsArr = obj.optJSONArray("allowedTools")
+            val tools = buildList {
+                if (toolsArr != null) {
+                    for (i in 0 until toolsArr.length()) {
+                        val t = toolsArr.optString(i).trim()
+                        if (t.isNotBlank()) add(t)
+                    }
+                }
+            }
+            com.example.ai.AgentBlueprint(
+                name = obj.optString("name", "Custom Specialist").ifBlank { "Custom Specialist" },
+                role = obj.optString("role", "Specialist Agent").ifBlank { "Specialist Agent" },
+                description = obj.optString("description", clean.take(100)),
+                systemPrompt = obj.optString("systemPrompt", clean).ifBlank { clean },
+                iconKey = obj.optString("iconKey", "sparkles").ifBlank { "sparkles" },
+                allowedTools = tools,
+                temperature = obj.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f),
+                maxTokens = obj.optInt("maxTokens", 2048).coerceIn(256, 16384)
+            )
+        }.getOrElse {
+            firebaseAi.generateAgentBlueprint(clean)
+        }
     }
 
     fun saveCustomAgent(
@@ -1542,9 +1779,32 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 val prompt = question.ifBlank {
                     "Analyze this Android screenshot clearly. Identify: 1) What app/screen is shown, 2) Key visible text/information (OCR), 3) Main interactive buttons with normalized coordinates [x, y] in 0..1000 scale (e.g., \"Login\" [500, 720]), and 4) Helpful next actions."
                 }
-                val result = firebaseAi.analyzeImage(bitmap, prompt) { partial ->
-                    _screenAnalysis.update { it.copy(result = partial) }
+                val chain = resolveProviderChain()
+                val primary = chain.first()
+                var primaryErr: Exception? = null
+                var lastErr: Exception? = null
+                var analysisText: String? = null
+                for ((index, candidate) in chain.withIndex()) {
+                    if (index > 0 && !isProviderUsable(candidate)) continue
+                    try {
+                        analysisText = if (candidate.providerType == ProviderType.FIREBASE_GEMINI.name) {
+                            firebaseAi.analyzeImage(bitmap, prompt) { partial ->
+                                _screenAnalysis.update { it.copy(result = partial) }
+                            }
+                        } else {
+                            customClient.analyzeImage(candidate, bitmap, prompt) { partial ->
+                                _screenAnalysis.update { it.copy(result = partial) }
+                            }
+                        }
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (index == 0) primaryErr = e
+                        lastErr = e
+                    }
                 }
+                val result = analysisText ?: throw selectBestFailure(primary, primaryErr, lastErr)
                 _screenAnalysis.update { it.copy(isAnalyzing = false, result = result) }
                 db.executionLogDao().insert(
                     ExecutionLogEntity(
@@ -1562,7 +1822,7 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
             } catch (e: Exception) {
                 _orbState.value = OrbState.ERROR
                 _screenAnalysis.update {
-                    it.copy(isAnalyzing = false, error = e.localizedMessage ?: "Screen analysis failed")
+                    it.copy(isAnalyzing = false, error = friendlyAiErrorMessage(e))
                 }
             }
         }
@@ -1628,7 +1888,12 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 try {
                     val agent = com.example.agents.AndroidControlAgent(
                         controller = com.example.agents.RealAndroidUiController(appContext),
-                        llmCall = com.example.agents.createDefaultLlmBridge(firebaseAi)
+                        llmCall = { prompt ->
+                            generateWithActiveProviders(
+                                systemPrompt = "You are an Android Accessibility UI control planner.",
+                                userMessage = prompt
+                            ).first
+                        }
                     )
                     val result = agent.runGoal(
                         goal = goal,
@@ -1796,7 +2061,13 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             showBanner("Extracting structured memory...")
             try {
-                val (title, content, catTags) = firebaseAi.extractMemoryFact(text)
+                val primary = resolveProviderChain().firstOrNull()
+                val (title, content, catTags) = if (primary?.providerType == ProviderType.FIREBASE_GEMINI.name) {
+                    runCatching { firebaseAi.extractMemoryFact(text) }
+                        .getOrElse { extractMemoryWithProviders(text) }
+                } else {
+                    extractMemoryWithProviders(text)
+                }
                 db.memoryDao().insert(
                     MemoryEntity(
                         title = title,
@@ -1820,6 +2091,22 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private suspend fun extractMemoryWithProviders(text: String): Triple<String, String, Pair<String, String>> {
+        val (raw, _) = generateWithActiveProviders(
+            systemPrompt = "Extract one durable memory fact as JSON only: {title, content, category (LONG_TERM|PREFERENCE|PROJECT|SHORT_TERM), tags}.",
+            userMessage = text
+        )
+        val jsonStart = raw.indexOf('{')
+        val jsonEnd = raw.lastIndexOf('}')
+        val jsonStr = if (jsonStart >= 0 && jsonEnd > jsonStart) raw.substring(jsonStart, jsonEnd + 1) else raw
+        val obj = org.json.JSONObject(jsonStr)
+        return Triple(
+            obj.optString("title", text.take(36)).ifBlank { "Saved Note" },
+            obj.optString("content", text).ifBlank { text },
+            obj.optString("category", "LONG_TERM") to obj.optString("tags", "")
+        )
+    }
+
     // ---- Custom AI Provider Manager ----
     fun saveProvider(
         existingId: String?,
@@ -1834,7 +2121,8 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
         temperature: Float,
         maxTokens: Int,
         timeoutSeconds: Int,
-        streaming: Boolean
+        streaming: Boolean,
+        setAsDefault: Boolean = false
     ) {
         viewModelScope.launch {
             val id = existingId ?: "prov_${UUID.randomUUID().toString().take(8)}"
@@ -1856,14 +2144,19 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                 maxTokens = maxTokens.coerceIn(64, 32768),
                 timeoutSeconds = timeoutSeconds.coerceIn(5, 180),
                 streamingEnabled = streaming,
-                isDefault = current?.isDefault ?: false,
+                isDefault = if (setAsDefault) true else (current?.isDefault ?: false),
                 isFallback = current?.isFallback ?: false,
                 secretAlias = alias,
                 lastTestStatus = current?.lastTestStatus ?: "Untested",
                 lastLatencyMs = current?.lastLatencyMs ?: 0L
             )
             db.providerDao().upsert(entity)
-            showBanner("Saved provider: ${entity.name}")
+            if (setAsDefault) {
+                db.providerDao().setDefault(id)
+            } else if (existingId != null && current?.isDefault == true) {
+                db.providerDao().setDefault("builtin_firebase_gemini")
+            }
+            showBanner(if (setAsDefault) "Saved & set default: ${entity.name}" else "Saved provider: ${entity.name}")
         }
     }
 
@@ -1909,8 +2202,10 @@ class IronmanViewModel(application: Application) : AndroidViewModel(application)
                     db.providerDao().upsert(provider.copy(lastTestStatus = "Connected (${ms}ms)", lastLatencyMs = ms))
                     showBanner("Ironman Neural Core online (${ms}ms)")
                 } catch (e: Exception) {
-                    db.providerDao().upsert(provider.copy(lastTestStatus = e.message?.take(60) ?: "Failed"))
-                    showBanner("Neural Core check failed: ${e.message?.take(80)}")
+                    val friendly = friendlyAiErrorMessage(e)
+                    val statusTag = if (isAppCheckError(e)) "App Check blocked (use Custom API)" else friendly.take(60)
+                    db.providerDao().upsert(provider.copy(lastTestStatus = statusTag))
+                    showBanner(friendly)
                 }
             } else {
                 val res = customClient.testConnection(provider)

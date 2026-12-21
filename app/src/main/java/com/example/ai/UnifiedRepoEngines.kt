@@ -173,6 +173,15 @@ object IntentRouter {
                 return RoutedIntent(IronmanIntentType.OPEN_APP, primaryArg = name)
             }
         }
+        if (lower.startsWith("open ") || lower.startsWith("launch ") || lower.startsWith("search ") || lower.startsWith("find ")) {
+            val query = text.substringAfter(" ").trim()
+            if (query.isNotBlank()) {
+                if (lower.startsWith("open ") && (query.contains(".") || query.contains("http"))) {
+                    return RoutedIntent(IronmanIntentType.OPEN_URL, primaryArg = query)
+                }
+                return RoutedIntent(IronmanIntentType.SEARCH_WEB, primaryArg = query)
+            }
+        }
         return RoutedIntent(IronmanIntentType.CHAT, primaryArg = text)
     }
 }

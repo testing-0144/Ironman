@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -38,6 +42,8 @@ import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
@@ -69,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -78,6 +85,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.IronmanViewModel
 import com.example.ide.CommandGuardVerdict
@@ -131,6 +139,7 @@ fun ConzyxIdeScreen(
     onOpenProviderConfig: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val ext = LocalIronmanColors.current
     val haptics = rememberIronmanHaptics()
 
@@ -146,6 +155,7 @@ fun ConzyxIdeScreen(
     val copilotOutput by viewModel.ideCopilotOutput.collectAsStateWithLifecycle()
     val copilotLoading by viewModel.ideCopilotLoading.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val isListening by viewModel.voiceEngine.isListening.collectAsStateWithLifecycle()
 
     var mode by remember { mutableStateOf(IdeMode.EDITOR) }
     val openTabs = remember { mutableStateListOf<IdeEditorTab>() }
@@ -178,6 +188,55 @@ fun ConzyxIdeScreen(
     var workflowFileInput by remember { mutableStateOf("ci.yml") }
     var dispatchBranchInput by remember { mutableStateOf("main") }
     var capInput by remember { mutableStateOf(String.format(Locale.US, "%.2f", budget.monthlyCapUsd)) }
+
+    val ideSystemVoiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                aiInstruction = if (aiInstruction.isBlank()) spoken else "$aiInstruction $spoken"
+            }
+        }
+    }
+
+    fun launchIdeSystemVoice() {
+        runCatching {
+            ideSystemVoiceLauncher.launch(
+                com.example.ai.VoiceEngine.buildRecognizerIntent(prefs.language, context.packageName)
+            )
+        }.onFailure {
+            viewModel.showBanner("Speech recognition service unavailable on this device.")
+        }
+    }
+
+    fun startIdeVoice() {
+        viewModel.startIdeVoiceDictation(
+            onTranscript = { spoken ->
+                aiInstruction = if (aiInstruction.isBlank()) spoken else "$aiInstruction $spoken"
+            },
+            onNeedsSystemVoiceFallback = ::launchIdeSystemVoice
+        )
+    }
+
+    val ideMicPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startIdeVoice()
+    }
+
+    fun triggerIdeVoice() {
+        haptics.tap()
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) startIdeVoice() else ideMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -714,6 +773,18 @@ fun ConzyxIdeScreen(
                                 onValueChange = { aiInstruction = it },
                                 label = { Text("Ask AI to explain, refactor, or patch") },
                                 placeholder = { Text("e.g., Fix edge cases and return full patched Kotlin file") },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { triggerIdeVoice() },
+                                        modifier = Modifier.testTag("ide_ai_mic_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isListening) Icons.Filled.MicOff else Icons.Filled.Mic,
+                                            contentDescription = if (isListening) "Stop voice dictation" else "Dictate instruction",
+                                            tint = if (isListening) ext.danger else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("ide_ai_instruction_input"),

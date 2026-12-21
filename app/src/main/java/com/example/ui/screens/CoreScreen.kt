@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,18 +43,21 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -135,11 +140,36 @@ fun CoreScreen(
     val defaultProviderName = defaultProvider?.name ?: "Ironman Neural Core"
     val enabledAgentsCount = remember(agents) { agents.count { it.isEnabled } }
 
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                viewModel.sendMessage(spoken, fromVoice = true)
+            }
+        }
+    }
+
+    fun launchSystemVoice() {
+        runCatching {
+            systemVoiceLauncher.launch(
+                com.example.ai.VoiceEngine.buildRecognizerIntent(prefs.language, context.packageName)
+            )
+        }.onFailure {
+            viewModel.showBanner("No speech recognition service available on this device.")
+        }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.toggleListening()
+            viewModel.toggleListening(onNeedsSystemVoiceFallback = ::launchSystemVoice)
         }
     }
 
@@ -174,7 +204,7 @@ fun CoreScreen(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            viewModel.toggleListening()
+            viewModel.toggleListening(onNeedsSystemVoiceFallback = ::launchSystemVoice)
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -257,8 +287,28 @@ fun CoreScreen(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    IconButton(
+                        onClick = {
+                            haptics.tap()
+                            val next = !prefs.autoSpeakReplies
+                            viewModel.setAutoSpeak(next)
+                            if (!next && isSpeaking) {
+                                viewModel.stopSpeaking()
+                            }
+                        },
+                        modifier = Modifier.testTag("toggle_autospeak_button")
+                    ) {
+                        Icon(
+                            imageVector = if (prefs.autoSpeakReplies) Icons.AutoMirrored.Filled.VolumeUp
+                            else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (prefs.autoSpeakReplies) "Mute auto-speak" else "Enable auto-speak",
+                            tint = if (prefs.autoSpeakReplies) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                     if (messages.isNotEmpty()) {
                         IconButton(
                             onClick = {
@@ -488,6 +538,10 @@ fun CoreScreen(
                             haptics.confirm()
                             viewModel.saveMessageToMemory(msg.content)
                         },
+                        onOpenProviders = {
+                            haptics.tap()
+                            onJumpToSettingsTab()
+                        },
                         modifier = Modifier.animateItem()
                     )
                 }
@@ -630,6 +684,7 @@ private fun ChatBubbleCard(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onSaveMemory: () -> Unit,
+    onOpenProviders: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalIronmanColors.current
@@ -687,7 +742,21 @@ private fun ChatBubbleCard(
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (isSystemError) ext.danger else MaterialTheme.colorScheme.onSurface
                 )
-                if (!isSystemError && message.id > 0) {
+                if (isSystemError) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onOpenProviders,
+                        modifier = Modifier.testTag("error_open_providers_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = "Open AI Provider Vault",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open AI Provider Vault")
+                    }
+                } else if (message.id > 0) {
                     Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -711,7 +780,7 @@ private fun ChatBubbleCard(
                         }
                         IconButton(onClick = onSpeak) {
                             Icon(
-                                imageVector = Icons.Filled.VolumeUp,
+                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = "Read reply aloud",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
