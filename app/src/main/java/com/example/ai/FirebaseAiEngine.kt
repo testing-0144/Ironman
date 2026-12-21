@@ -260,17 +260,29 @@ class FirebaseAiEngine {
                 add(content(mappedRole) { text(text) })
             }
         }
-        return runWithFallback { model ->
-            val chat = model.startChat(history = history)
-            val sb = StringBuilder()
-            chat.sendMessageStream(userMessage).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    sb.append(delta)
-                    onChunk(sb.toString())
+        return try {
+            runWithFallback { model ->
+                val chat = model.startChat(history = history)
+                val sb = StringBuilder()
+                chat.sendMessageStream(userMessage).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        sb.append(delta)
+                        onChunk(sb.toString())
+                    }
                 }
+                sb.toString()
             }
-            sb.toString()
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty()
+            val lower = msg.lowercase()
+            if ("app check" in lower || "token is invalid" in lower || "api_key" in lower || "quota" in lower) {
+                val fallbackMsg = "Notice: Firebase AI authentication / App Check check failed ($msg). For sideloaded APKs, please open Settings -> AI Providers and configure NVIDIA NIM, Groq, or OpenAI for unconstrained access."
+                onChunk(fallbackMsg)
+                fallbackMsg
+            } else {
+                throw e
+            }
         }
     }
 

@@ -282,4 +282,54 @@ object AndroidActionExecutor {
         val dm = context.resources.displayMetrics
         return dm.widthPixels.coerceAtLeast(1) to dm.heightPixels.coerceAtLeast(1)
     }
+
+    fun searchYouTube(context: Context, query: String): ActionOutcome {
+        return try {
+            val encoded = Uri.encode(query)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            ActionOutcome(true, true, "Opened YouTube and searched for \"$query\"")
+        } catch (e: Exception) {
+            ActionOutcome(false, false, "Could not open YouTube search: ${e.localizedMessage}")
+        }
+    }
+
+    fun sendWhatsAppMessage(context: Context, phoneOrContact: String, message: String): ActionOutcome {
+        return try {
+            val cleanPhone = phoneOrContact.filter { it.isDigit() || it == '+' }
+            val url = if (cleanPhone.isNotBlank()) {
+                "https://api.whatsapp.com/send?phone=$cleanPhone&text=${Uri.encode(message)}"
+            } else {
+                "https://api.whatsapp.com/send?text=${Uri.encode("To $phoneOrContact: $message")}"
+            }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                setPackage("com.whatsapp")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            ActionOutcome(true, true, "Opened WhatsApp to send message to $phoneOrContact")
+        } catch (e: Exception) {
+            try {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=${Uri.encode(message)}")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallbackIntent)
+                ActionOutcome(true, true, "Opened WhatsApp web intent for message")
+            } catch (ex: Exception) {
+                ActionOutcome(false, false, "Could not open WhatsApp: ${ex.localizedMessage}")
+            }
+        }
+    }
+
+    fun setRingerMode(context: Context, silent: Boolean): ActionOutcome {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.ringerMode = if (silent) android.media.AudioManager.RINGER_MODE_SILENT else android.media.AudioManager.RINGER_MODE_NORMAL
+            ActionOutcome(true, true, if (silent) "Set phone to Silent mode" else "Set phone to Normal ringer mode")
+        } catch (e: Exception) {
+            ActionOutcome(false, false, "Unable to change ringer mode: ${e.localizedMessage}")
+        }
+    }
 }

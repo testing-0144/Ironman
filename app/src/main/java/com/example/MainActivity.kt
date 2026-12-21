@@ -37,12 +37,14 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ScreenshotMonitor
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +84,7 @@ import com.example.ui.components.neonTabTransition
 import com.example.ui.components.orbColorsFor
 import com.example.ui.components.rememberIronmanHaptics
 import com.example.ui.screens.AgentsScreen
+import com.example.ui.screens.BabluCompanionScreen
 import com.example.ui.screens.CoreScreen
 import com.example.ui.screens.MemoryScreen
 import com.example.ui.screens.ScreenControlScreen
@@ -96,6 +99,7 @@ enum class IronmanTab(
 ) {
     CORE("Core", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "tab_core"),
     AGENTS("Agents", Icons.Filled.Hub, Icons.Outlined.Hub, "tab_agents"),
+    BABLU("Bablu", Icons.Filled.SmartToy, Icons.Outlined.SmartToy, "tab_bablu"),
     SCREEN("Screen", Icons.Filled.ScreenshotMonitor, Icons.Outlined.ScreenshotMonitor, "tab_screen"),
     MEMORY("Memory", Icons.Filled.Memory, Icons.Outlined.Memory, "tab_memory"),
     SETTINGS("Setup", Icons.Filled.Settings, Icons.Outlined.Settings, "tab_settings")
@@ -304,6 +308,10 @@ fun IronmanAppRoot(
                                     onSelectAndOpenCore = { currentTab = IronmanTab.CORE },
                                     onOpenProviderConfig = { showProviderConfig = true },
                                     onOpenIde = { showIdeScreen = true },
+                                    modifier = contentMod
+                                )
+                                IronmanTab.BABLU -> BabluCompanionScreen(
+                                    viewModel = viewModel,
                                     modifier = contentMod
                                 )
                                 IronmanTab.SCREEN -> ScreenControlScreen(
